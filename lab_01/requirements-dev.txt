@@ -1,0 +1,8 @@
+# Зависимости тестируемого приложения (project/src/app)
+-r ../project/src/app/requirements.txt
+
+# Тестовый стек
+pytest==9.0.2
+pytest-cov==7.0.0
+pytest-randomly==4.0.1
+allure-pytest==2.15.2

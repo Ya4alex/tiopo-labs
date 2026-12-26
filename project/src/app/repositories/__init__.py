@@ -1,0 +1,6 @@
+from repositories.directories import DirectoryRepository
+from repositories.responses import ResponseRepository
+from repositories.resumes import ResumeRepository
+from repositories.stats import StatsRepository
+from repositories.users import CandidateRepository, EmployerRepository, UserRepository
+from repositories.vacancies import VacancyRepository

@@ -1,0 +1,63 @@
+name: Lab 2 tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab2-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Изолированный compose-проект на каждый прогон (требование:
+      # параллельная работа нескольких разработчиков).
+      LAB2_RUN_ID: ci-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # История Allure между прогонами — тренды в отчёте.
+      - name: Restore Allure history
+        uses: actions/cache/restore@v6
+        with:
+          path: lab_02/artifacts/history
+          key: lab2-history-${{ github.ref }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lab2-history-${{ github.ref }}-
+
+      # Этапы unit → integration → e2e, стоп при падении, skipped-маркировка,
+      # откат хранилища и генерация отчёта — внутри run.sh/entrypoint.sh.
+      - name: Tests (unit → integration → e2e) + Allure report
+        run: bash lab_02/run.sh
+
+      - name: Capture E2E traffic
+        if: success()
+        run: |
+          cd lab_02
+          COMPOSE_PROFILES=traffic docker compose -f compose.lab2.yml \
+            -p "lab2-$LAB2_RUN_ID" run --rm -T --build capture
+
+      - name: Tear down stand
+        if: always()
+        run: bash lab_02/run.sh --down
+
+      - name: Save trend history
+        if: always()
+        uses: actions/cache/save@v6
+        with:
+          path: lab_02/artifacts/history
+          key: lab2-history-${{ github.ref }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Upload report and artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lab2-${{ github.run_id }}-${{ github.run_attempt }}
+          path: lab_02/artifacts/
+          if-no-files-found: warn
+          retention-days: 14

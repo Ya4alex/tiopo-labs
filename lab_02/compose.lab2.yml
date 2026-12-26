@@ -1,0 +1,126 @@
+# Тестовый стенд ЛР2 (требование 1): всё внутри одной compose-сети,
+# порты наружу не публикуются — окружение изолировано и несколько
+# разработчиков могут поднять свои стенды параллельно через
+# COMPOSE_PROJECT_NAME (требование 15).
+#
+# Лимиты памяти — осознанно урезаны: стенд не должен съедать машину.
+
+name: lab2-${LAB2_RUN_ID:-local}
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    mem_limit: 256m
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: salary_lab2
+      PGDATA: /var/lib/postgresql/data/pgdata
+    tmpfs:
+      - /var/lib/postgresql/data
+    volumes:
+      - ../project/src/db/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ../project/src/db/02_function.sql:/docker-entrypoint-initdb.d/02_function.sql:ro
+      - ../project/src/db/03_trigger.sql:/docker-entrypoint-initdb.d/03_trigger.sql:ro
+      - ../project/src/db/04_roles.sql:/docker-entrypoint-initdb.d/04_roles.sql:ro
+      - ./db/05_seed.sql:/docker-entrypoint-initdb.d/05_seed.sql:ro
+      - ./db:/lab2:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d salary_lab2"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [stand]
+
+  redis:
+    image: redis:7-alpine
+    mem_limit: 64m
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [stand]
+
+  app:
+    build:
+      context: ../project/src/app
+    mem_limit: 256m
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: salary_lab2
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CACHE_TTL: "300"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    networks: [stand]
+
+  tests:
+    build:
+      # Контекст = корень репозитория: образ собирается из выкачанного
+      # кода (требование 1) и содержит project + lab_01 + lab_02.
+      context: ..
+      dockerfile: lab_02/tests/Dockerfile
+    init: true
+    mem_limit: 768m
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: salary_lab2
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      PGHOST: postgres
+      PGDATABASE: salary_lab2
+      PGUSER: postgres
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      E2E_API_URL: http://app:8000
+      ARTIFACTS_DIR: /artifacts
+      ALLURE_NO_ANALYTICS: "1"
+    volumes:
+      - ./artifacts:/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    networks: [stand]
+
+  # Захват трафика (задание 5): tcpdump внутри сети стенда — ничего
+  # на хосте, никакого sudo. Запуск: --profile traffic
+  capture:
+    build:
+      context: ./capture
+    profiles: ["traffic"]
+    init: true
+    cap_add: [NET_RAW]
+    mem_limit: 128m
+    environment:
+      API_URL: http://app:8000
+      CAPTURE_DIR: /capture
+    volumes:
+      - ./artifacts/traffic:/capture
+    depends_on:
+      app:
+        condition: service_healthy
+    networks: [stand]
+
+networks:
+  stand:
+    internal: true

@@ -1,0 +1,86 @@
+services:
+  db:
+    image: postgres:18-alpine
+    container_name: salary-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: salary_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./src/db:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d salary_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  cache:
+    image: redis:7-alpine
+    container_name: salary-cache
+    command: redis-server --save "" --appendonly no
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ./src/app
+    container_name: salary-api
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: salary_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+      REDIS_HOST: cache
+      REDIS_PORT: 6379
+      CACHE_TTL: 300
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_healthy
+
+  generator:
+    build:
+      context: ./src/generator
+    container_name: salary-generator
+    profiles: ["tools"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: salary_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+    depends_on:
+      db:
+        condition: service_healthy
+
+  benchmark:
+    build:
+      context: ./src/benchmark
+    container_name: salary-benchmark
+    profiles: ["tools"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: salary_db
+      DB_USER: postgres
+      DB_PASSWORD: postgres
+    volumes:
+      - ./src/benchmark/results:/app/results
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

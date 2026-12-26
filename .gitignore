@@ -1,0 +1,20 @@
+# доки и материалы курса — не код
+*.md
+tasks/
+ref/
+docs/
+lab_01/spec/
+
+# генерируемое: отчёты, кэши, окружения
+lab_02/artifacts/
+lab_01/allure-report/
+lab_01/allure-results/
+lab_01/htmlcov/
+.coverage
+.pytest_cache/
+__pycache__/
+*.pyc
+.venv/
+
+# результаты бенчмарков проекта
+project/src/benchmark/results/
